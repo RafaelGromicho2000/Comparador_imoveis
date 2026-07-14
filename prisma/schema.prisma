@@ -1,0 +1,164 @@
+// Schema Prisma — Comparador de Preços de Imóvel
+// Base de dados: PostgreSQL + extensão PostGIS (ver docker-compose.yml).
+// Nota: a extensão PostGIS já está disponível na imagem `postgis/postgis`,
+// mas o MVP guarda latitude/longitude como Float simples. Uma coluna
+// `geom geometry(Point,4326)` pode ser adicionada mais tarde via SQL nativo
+// (Prisma `Unsupported("geometry(Point,4326)")`) quando for preciso fazer
+// queries de proximidade reais (fase 2/3 do plano de execução).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum TipoParceiro {
+  OBRAS
+  AGENCIA
+}
+
+enum TipoLead {
+  OBRAS
+  AGENCIA
+}
+
+enum NivelIntencao {
+  PESQUISA
+  ATIVO
+}
+
+enum StatusLead {
+  NOVO
+  VENDIDO
+  CONTACTADO
+  CONVERTIDO
+}
+
+model Utilizador {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  criadoEm  DateTime @default(now())
+
+  imoveis Imovel[]
+  leads   Lead[]
+}
+
+model Imovel {
+  id        String   @id @default(cuid())
+  utilizador   Utilizador? @relation(fields: [utilizadorId], references: [id])
+  utilizadorId String?
+
+  morada     String
+  freguesia  String?
+  concelho   String
+  latitude   Float?
+  longitude  Float?
+
+  areaM2     Float
+  tipologia  String
+  precoCompra Float?
+  anoConstrucao Int? // usado para aplicar margem de imprevistos em edifícios com +30 anos
+
+  // Links colados manualmente pelo utilizador para anúncios comparáveis
+  // (sem scraping — ver secção 4.5 da spec).
+  comparaveisLinks String[] @default([])
+
+  criadoEm  DateTime @default(now())
+
+  divisoes   Divisao[]
+  avaliacoes Avaliacao[]
+  leads      Lead[]
+
+  @@index([concelho])
+}
+
+model Divisao {
+  id      String @id @default(cuid())
+  imovel   Imovel @relation(fields: [imovelId], references: [id], onDelete: Cascade)
+  imovelId String
+
+  nome  String // ex: "cozinha", "casa de banho", "quarto 1", "sala"
+  // Estado de conservação 1-4 (1=novo, 2=bom/cosmético, 3=desatualizado, 4=degradado)
+  estado Int
+  sinaisDetetados String[] @default([])
+
+  custoEstimadoMin Float
+  custoEstimadoMax Float
+
+  criadoEm DateTime @default(now())
+
+  @@index([imovelId])
+}
+
+model Avaliacao {
+  id      String @id @default(cuid())
+  imovel   Imovel @relation(fields: [imovelId], references: [id], onDelete: Cascade)
+  imovelId String
+
+  precoZonaM2 Float? // preço mediano €/m² do concelho (pesquisa IA, com fallback para dados INE)
+  fontesPrecoZona String[] @default([]) // fontes citadas pela IA na pesquisa web (vazio se veio do dataset INE estático)
+
+  valorEstimadoMin Float
+  valorEstimadoMax Float
+
+  custoObrasMin Float
+  custoObrasMax Float
+
+  custoTotalRealMin Float
+  custoTotalRealMax Float
+
+  precoM2AposObras Float?
+
+  criadoEm DateTime @default(now())
+
+  @@index([imovelId])
+}
+
+model Parceiro {
+  id     String       @id @default(cuid())
+  nome   String
+  email  String       @unique
+  tipo   TipoParceiro
+  zonas  String[]     @default([]) // concelhos onde opera
+  ativo  Boolean      @default(true)
+
+  criadoEm DateTime @default(now())
+}
+
+model Lead {
+  id      String  @id @default(cuid())
+  utilizador   Utilizador? @relation(fields: [utilizadorId], references: [id])
+  utilizadorId String?
+
+  imovel   Imovel @relation(fields: [imovelId], references: [id], onDelete: Cascade)
+  imovelId String
+
+  tipo TipoLead
+
+  consentimentoDado         Boolean  @default(false)
+  consentimentoTimestamp    DateTime?
+  consentimentoVersaoTermos String?
+
+  nivelIntencao NivelIntencao @default(PESQUISA)
+
+  zona           String // freguesia/concelho — sempre disponível
+  moradaCompleta String? // só preenchido após consentimento de contacto direto
+
+  emailContacto    String // como o parceiro contacta quem pediu o lead
+  telefoneContacto String?
+
+  dadosObra    Json? // { tipoObra, orcamentoMin, orcamentoMax }
+  dadosAgencia Json? // { tipologia, orcamento, imovelReferenciaId }
+
+  vendidoA String[]   @default([]) // ids de Parceiro que já receberam este lead (máx 2-3)
+  status   StatusLead @default(NOVO)
+
+  criadoEm    DateTime @default(now())
+  atualizadoEm DateTime @updatedAt
+
+  @@index([zona])
+  @@index([tipo, status])
+}
