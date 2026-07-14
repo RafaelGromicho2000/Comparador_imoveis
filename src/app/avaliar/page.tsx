@@ -32,6 +32,44 @@ export default function AvaliarPage() {
   const [aEnviar, setAEnviar] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
 
+  const [linkAnuncio, setLinkAnuncio] = useState("");
+  const [aExtrair, setAExtrair] = useState(false);
+  const [erroExtracao, setErroExtracao] = useState<string | null>(null);
+  const [preenchidoAutomaticamente, setPreenchidoAutomaticamente] = useState(false);
+
+  async function preencherDeLink() {
+    setErroExtracao(null);
+    if (!linkAnuncio.trim()) return;
+    setAExtrair(true);
+    try {
+      const resposta = await fetch("/api/avaliar/extrair-link", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: linkAnuncio.trim() }),
+      });
+      const dados = await resposta.json();
+      if (!resposta.ok) {
+        setErroExtracao(dados.erro ?? "Não foi possível extrair dados desse link.");
+        return;
+      }
+      const extraido = dados.dados as {
+        morada: string | null;
+        areaM2: number | null;
+        tipologia: string | null;
+        precoCompra: number | null;
+      };
+      if (extraido.morada) setMorada(extraido.morada);
+      if (extraido.areaM2) setAreaM2(String(extraido.areaM2));
+      if (extraido.tipologia && TIPOLOGIAS.includes(extraido.tipologia)) setTipologia(extraido.tipologia);
+      if (extraido.precoCompra) setPrecoCompra(String(extraido.precoCompra));
+      setPreenchidoAutomaticamente(true);
+    } catch {
+      setErroExtracao("Erro de rede ao tentar ler o anúncio. Tenta novamente.");
+    } finally {
+      setAExtrair(false);
+    }
+  }
+
   async function atualizarFoto(indice: number, ficheiro: File) {
     const preview = URL.createObjectURL(ficheiro);
     setFotos((atual) =>
@@ -110,6 +148,42 @@ export default function AvaliarPage() {
       </p>
 
       <form onSubmit={submeter} className="mt-10 space-y-8">
+        <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4">
+          <span className="text-sm font-medium">Link do anúncio (opcional)</span>
+          <p className="mt-1 text-xs text-[var(--muted)]">
+            Cola o link do anúncio (Idealista, Imovirtual, Casa Sapo, Remax, ERA, OLX, Supercasa, KW Portugal) para
+            tentarmos preencher morada, área, tipologia e preço automaticamente. Confirma sempre os dados abaixo —
+            a extração pode não ser 100% exata.
+          </p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <input
+              type="url"
+              value={linkAnuncio}
+              onChange={(e) => setLinkAnuncio(e.target.value)}
+              placeholder="https://www.idealista.pt/imovel/..."
+              className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm"
+            />
+            <button
+              type="button"
+              onClick={preencherDeLink}
+              disabled={aExtrair || !linkAnuncio.trim()}
+              className="rounded-full border border-[var(--border)] px-4 py-2 text-sm font-medium disabled:opacity-60"
+            >
+              {aExtrair ? "A ler…" : "Preencher automaticamente"}
+            </button>
+          </div>
+          {erroExtracao && (
+            <p role="alert" className="mt-2 text-xs text-[var(--estado-4)]">
+              {erroExtracao}
+            </p>
+          )}
+          {preenchidoAutomaticamente && !erroExtracao && (
+            <p className="mt-2 text-xs text-[var(--estado-1)]">
+              Campos preenchidos a partir do anúncio — confirma que estão corretos antes de avaliar.
+            </p>
+          )}
+        </div>
+
         <div className="grid gap-6 sm:grid-cols-2">
           <label className="block sm:col-span-2">
             <span className="text-sm font-medium">Morada</span>

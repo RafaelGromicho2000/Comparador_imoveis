@@ -36,6 +36,9 @@ yarn-error.log*
 # vercel
 .vercel
 
+# notas locais com credenciais — nunca commitar
+supabase comprador de imóveis.txt
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts

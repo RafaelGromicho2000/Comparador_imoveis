@@ -60,3 +60,7 @@ export const leadInputSchema = z.object({
 export const b2bLoginSchema = z.object({
   email: z.string().trim().email(),
 });
+
+export const extrairAnuncioInputSchema = z.object({
+  url: z.string().trim().url(),
+});
